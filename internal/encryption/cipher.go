@@ -7,19 +7,26 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
+	"log"
 	"os"
 	"sync"
 )
 
-var aeadCache sync.Map // map[string]cipher.AEAD
+var (
+	aeadCache       sync.Map // map[string]cipher.AEAD
+	defaultKeyWarn  sync.Once
+)
 
 // GetKey retrieves the 32-byte encryption key from the ENCRYPTION_KEY environment variable.
-// If it is empty or not 32 bytes, it falls back to the default MVP key.
+// If it is empty or not 32 bytes, it logs a warning once and falls back to the default dev key.
 func GetKey() []byte {
 	k := os.Getenv("ENCRYPTION_KEY")
 	if len(k) == 32 {
 		return []byte(k)
 	}
+	defaultKeyWarn.Do(func() {
+		log.Println("WARNING: ENCRYPTION_KEY is unset or not 32 bytes; using insecure default development key")
+	})
 	return []byte("0123456789abcdef0123456789abcdef")
 }
 

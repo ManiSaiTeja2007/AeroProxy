@@ -1,8 +1,11 @@
 package discovery
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/ManiSaiTeja2007/aeroproxy/internal/logger"
@@ -10,14 +13,29 @@ import (
 	"go.uber.org/zap"
 )
 
+func isAuthorized(r *http.Request, token string) bool {
+	if token == "" {
+		return true
+	}
+	candidate := r.Header.Get("X-Admin-Token")
+	if candidate == "" {
+		auth := r.Header.Get("Authorization")
+		if after, ok := strings.CutPrefix(auth, "Bearer "); ok {
+			candidate = after
+		}
+	}
+	return subtle.ConstantTimeCompare([]byte(candidate), []byte(token)) == 1
+}
+
 // AddBackendRequest represents the schema for adding a backend.
 type AddBackendRequest struct {
 	URL string `json:"url"`
 }
 
-// RegisterDiscoveryAPI wires the POST /backends/add handler to the provided mux.
-// TODO: Production API should be secured via mTLS or shared-secret headers.
+// RegisterDiscoveryAPI wires the /backends/list and POST /backends/add handlers to the provided mux.
+// If ADMIN_TOKEN is set, POST /backends/add requires X-Admin-Token or Authorization: Bearer <token>.
 func RegisterDiscoveryAPI(mux *http.ServeMux, pool *proxy.ServerPool, onAdd func(string)) {
+	adminToken := os.Getenv("ADMIN_TOKEN")
 	mux.HandleFunc("/backends/list", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -35,6 +53,10 @@ func RegisterDiscoveryAPI(mux *http.ServeMux, pool *proxy.ServerPool, onAdd func
 	mux.HandleFunc("/backends/add", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !isAuthorized(r, adminToken) {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
 
